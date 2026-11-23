@@ -1,14 +1,19 @@
+# ソースコードを書き出すパッケージ名を指定
 package = com.wsr.cinterop.sample.lib
 
+# 静的ライブラリが存在するパスを指定
 libraryPaths.linux_x64 = src/nativeMain/resources/linuxX64
 libraryPaths.linux_arm64 = src/nativeMain/resources/linuxArm64
 libraryPaths.macos_x64 = src/nativeMain/resources/macosX64
 libraryPaths.macos_arm64 = src/nativeMain/resources/macosArm64
 libraryPaths.mingw_x64 = src/nativeMain/resources/mingwX64
 
+# ライブラリ名を指定
 staticLibraries.linux_x64 = librs.a
 staticLibraries.linux_arm64 = librs.a
 staticLibraries.macos_x64 = librs.a
 staticLibraries.macos_arm64 = librs.a
 staticLibraries.mingw_x64 = librs.a
+
+# (必要なら)リンク時のオプションを指定
 linkerOpts.mingw_x64 = -lntdll -lws2_32 -luserenv
