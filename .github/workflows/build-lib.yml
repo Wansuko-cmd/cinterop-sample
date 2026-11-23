@@ -1,0 +1,160 @@
+name: 'Nativeライブラリのビルド'
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'lib/rs/**'
+      - '.github/workflows/build-lib.yml'
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # macOS
+          - os: macos-latest
+            os_name: macos
+            arch: Arm64
+            lib_extension: a
+          - os: macos-15-intel
+            os_name: macos
+            arch: X64
+            lib_extension: a
+          # Linux
+          - os: ubuntu-latest
+            os_name: linux
+            arch: X64
+            lib_extension: a
+          - os: ubuntu-24.04-arm
+            os_name: linux
+            arch: Arm64
+            lib_extension: a
+
+    runs-on: ${{ matrix.os }}
+    name: Build Native (${{ matrix.os_name }}/${{ matrix.arch }})
+
+    steps:
+      - name: チェックアウト
+        uses: actions/checkout@v4
+
+      - name: キャッシュを復元
+        uses: actions/cache@v4
+        with:
+          path: lib/rs/target
+          key: ${{ hashFiles('lib/rs/Cargo.toml') }}-${{ matrix.os_name }}-${{ matrix.arch }}
+
+      - name: ネイティブライブラリをビルド
+        shell: bash
+        run: |
+          cd lib/rs
+          cargo build --release
+
+      - name: 成果物をアップロード
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.os_name }}-${{ matrix.arch }}
+          path: |
+            lib/rs/target/release/librs.${{ matrix.lib_extension }}
+          if-no-files-found: error
+
+  build-windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Windows
+          - os: windows-latest
+            os_name: mingw
+            arch: X64
+            lib_extension: a
+
+    runs-on: ${{ matrix.os }}
+    name: Build Native (${{ matrix.os_name }}/${{ matrix.arch }})
+
+    steps:
+      - name: チェックアウト
+        uses: actions/checkout@v4
+
+      - name: キャッシュを復元
+        uses: actions/cache@v4
+        with:
+          path: lib/rs/target
+          key: ${{ hashFiles('lib/rs/Cargo.toml') }}-${{ matrix.os_name }}-${{ matrix.arch }}
+
+      - name: MinGW Rustターゲットを追加 (Windows)
+        run: rustup target add x86_64-pc-windows-gnu
+
+      - name: ネイティブライブラリをビルド(Windows)
+        shell: bash
+        run: |
+          cd lib/rs
+          cargo build --release --target x86_64-pc-windows-gnu
+
+      - name: 成果物をアップロード (Windows)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.os_name }}-${{ matrix.arch }}
+          path: |
+            lib/rs/target/x86_64-pc-windows-gnu/release/librs.${{ matrix.lib_extension }}
+          if-no-files-found: error
+
+  commit:
+    permissions:
+      contents: write
+    needs: [build, build-windows]
+    runs-on: ubuntu-latest
+    name: Commit native libraries
+
+    steps:
+      - name: チェックアウト
+        uses: actions/checkout@v4
+
+      - name: 全成果物をダウンロード
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: アーティファクト構造を確認
+        run: |
+          echo "=== Artifacts structure ==="
+          find artifacts -type f
+
+      - name: 成果物をresourcesに配置
+        run: |
+          # macOS/Arm64
+          mkdir -p lib/src/nativeMain/resources/macosArm64
+          find artifacts/macos-Arm64 -name "librs.a" -exec cp {} lib/src/nativeMain/resources/macosArm64/ \;
+
+          # macOS/X64
+          mkdir -p lib/src/nativeMain/resources/macosX64
+          find artifacts/macos-X64 -name "librs.a" -exec cp {} lib/src/nativeMain/resources/macosX64/ \;
+
+          # Linux/X64
+          mkdir -p lib/src/nativeMain/resources/linuxX64
+          find artifacts/linux-X64 -name "librs.a" -exec cp {} lib/src/nativeMain/resources/linuxX64/ \;
+
+          # Linux/Arm64
+          mkdir -p lib/src/nativeMain/resources/linuxArm64
+          find artifacts/linux-Arm64 -name "librs.a" -exec cp {} lib/src/nativeMain/resources/linuxArm64/ \;
+
+          # Windows/X64
+          mkdir -p lib/src/nativeMain/resources/mingwX64
+          find artifacts/mingw-X64 -name "librs.a" -exec cp {} lib/src/nativeMain/resources/mingwX64/ \;
+
+          echo "=== Native Resources structure ==="
+          find lib/src/nativeMain/resources -type f
+
+      - name: 変更をコミット
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git pull
+          git add lib/src/nativeMain/resources/
+          if git diff --staged --quiet; then
+            echo "No changes to commit"
+          else
+            git commit -m "[CI] Update CPU libraries"
+            git push
+          fi
